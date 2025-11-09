@@ -56,68 +56,36 @@
               </select>
             </div>
 
-            <!-- DeepSeek配置 -->
-            <div v-if="config.ai.provider === 'deepseek'">
+            <!-- API密钥配置 -->
+            <div>
               <div class="flex items-center justify-between mb-2">
                 <label class="block text-sm font-medium text-gray-700"
-                  >DeepSeek API密钥</label
+                  >{{ config.ai.provider === 'deepseek' ? 'DeepSeek' : 'MiniMax' }} API密钥</label
                 >
                 <button
                   type="button"
-                  @click="toggleDeepSeekKeyVisibility"
+                  @click="toggleAPIKeyVisibility"
                   class="text-xs text-blue-600 hover:text-blue-500"
                 >
-                  {{ showDeepSeekKey ? "隐藏" : "显示" }}
+                  {{ showAPIKey ? "隐藏" : "显示" }}
                 </button>
               </div>
               <input
-                :key="'deepseek-' + showDeepSeekKey"
-                v-model="config.ai.keys.deepseek"
-                :type="showDeepSeekKey ? 'text' : 'password'"
-                placeholder="请输入DeepSeek API密钥"
+                :key="'apikey-' + showAPIKey"
+                v-model="config.ai.apiKey"
+                :type="showAPIKey ? 'text' : 'password'"
+                :placeholder="`请输入${config.ai.provider === 'deepseek' ? 'DeepSeek' : 'MiniMax'} API密钥`"
                 class="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
               />
               <p class="text-xs text-gray-500 mt-1">
                 请访问
                 <a
-                  href="https://platform.deepseek.com/api_keys"
+                  :href="config.ai.provider === 'deepseek' ? 'https://platform.deepseek.com/api_keys' : 'https://api.minimax.chat'"
                   target="_blank"
                   class="text-blue-600 hover:text-blue-500"
-                  >DeepSeek平台</a
                 >
-                获取API密钥
-              </p>
-            </div>
-
-            <!-- MiniMax配置 -->
-            <div v-if="config.ai.provider === 'minimax'">
-              <div class="flex items-center justify-between mb-2">
-                <label class="block text-sm font-medium text-gray-700"
-                  >MiniMax API密钥</label
-                >
-                <button
-                  type="button"
-                  @click="toggleMiniMaxKeyVisibility"
-                  class="text-xs text-blue-600 hover:text-blue-500"
-                >
-                  {{ showMiniMaxKey ? "隐藏" : "显示" }}
-                </button>
-              </div>
-              <input
-                :key="'minimax-' + showMiniMaxKey"
-                v-model="config.ai.keys.minimax"
-                :type="showMiniMaxKey ? 'text' : 'password'"
-                placeholder="请输入MiniMax API密钥"
-                class="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
-              />
-              <p class="text-xs text-gray-500 mt-1">
-                请访问
-                <a
-                  href="https://api.minimax.chat"
-                  target="_blank"
-                  class="text-blue-600 hover:text-blue-500"
-                  >MiniMax平台</a
-                >
+                  {{ config.ai.provider === 'deepseek' ? 'DeepSeek平台' : 'MiniMax平台' }}
+                </a>
                 获取API密钥
               </p>
             </div>
@@ -369,7 +337,7 @@ import { ref, computed, reactive, watch } from "vue";
 import { useConfigStore } from "@/stores/config";
 import { useUIStore } from "@/stores/ui";
 import { getMCPService } from "@/services/mcpService";
-import { aiService } from "@/services/aiService";
+import { langchainAIService } from "@/services/langchainAIService";
 import { logger } from "@/utils/logger";
 import type {
   AppConfig,
@@ -385,19 +353,23 @@ const uiStore = useUIStore();
 // 配置数据 - 添加防御性检查
 const config = reactive({
   app: configStore.app
-    ? { ...configStore.app }
+    ? { ...JSON.parse(JSON.stringify(configStore.app)) }
     : { name: "", version: "", env: "development" },
   ai: configStore.ai
-    ? { ...configStore.ai }
+    ? { 
+        provider: configStore.ai.provider || "deepseek",
+        apiKey: configStore.ai.apiKey || "",
+        timeout: configStore.ai.timeout || 10000,
+        retryAttempts: configStore.ai.retryAttempts || 3,
+      }
     : {
         provider: "deepseek",
-        endpoints: { deepseek: "", minimax: "" },
-        keys: { deepseek: "", minimax: "" },
+        apiKey: "",
         timeout: 10000,
         retryAttempts: 3,
       },
   mcp: configStore.mcp
-    ? { ...configStore.mcp }
+    ? { ...JSON.parse(JSON.stringify(configStore.mcp)) }
     : {
         serverUrl: "",
         timeout: 30000,
@@ -406,7 +378,7 @@ const config = reactive({
       },
   browser: configStore.browser
     ? {
-        ...configStore.browser,
+        ...JSON.parse(JSON.stringify(configStore.browser)),
         viewport: configStore.browser.viewport
           ? { ...configStore.browser.viewport }
           : { width: 1920, height: 1080 },
@@ -424,8 +396,7 @@ const isTesting = ref(false);
 const testResult = ref<{ success: boolean; message: string } | null>(null);
 
 // 明文显示状态
-const showDeepSeekKey = ref(false);
-const showMiniMaxKey = ref(false);
+const showAPIKey = ref(false);
 
 // 计算属性
 const hasChanges = computed(() => {
@@ -438,7 +409,7 @@ const hasChanges = computed(() => {
 });
 
 const isConfigValid = computed(() => {
-  const hasAIKey = config.ai.keys[config.ai.provider]?.trim() !== "";
+  const hasAIKey = config.ai.apiKey?.trim() !== "";
   const hasMCPServer = config.mcp.serverUrl?.trim() !== "";
   return hasAIKey && hasMCPServer;
 });
@@ -454,25 +425,14 @@ const getConfigStatusText = computed(() => {
 });
 
 // 方法
-const toggleDeepSeekKeyVisibility = () => {
+const toggleAPIKeyVisibility = () => {
   // 保存当前值
-  const currentValue = config.ai.keys.deepseek;
+  const currentValue = config.ai.apiKey;
   // 切换显示状态
-  showDeepSeekKey.value = !showDeepSeekKey.value;
+  showAPIKey.value = !showAPIKey.value;
   // 确保值不会丢失
-  if (config.ai.keys.deepseek !== currentValue) {
-    config.ai.keys.deepseek = currentValue;
-  }
-};
-
-const toggleMiniMaxKeyVisibility = () => {
-  // 保存当前值
-  const currentValue = config.ai.keys.minimax;
-  // 切换显示状态
-  showMiniMaxKey.value = !showMiniMaxKey.value;
-  // 确保值不会丢失
-  if (config.ai.keys.minimax !== currentValue) {
-    config.ai.keys.minimax = currentValue;
+  if (config.ai.apiKey !== currentValue) {
+    config.ai.apiKey = currentValue;
   }
 };
 
@@ -509,26 +469,11 @@ const testConfiguration = async () => {
     }
 
     // 测试AI服务连接
-    const aiKey = config.ai.keys[config.ai.provider]?.trim();
+    const aiKey = config.ai.apiKey?.trim();
     if (aiKey) {
       try {
-        // 创建临时的AI服务配置进行测试
-        const testConfig = {
-          baseURL: config.ai.endpoints[config.ai.provider],
-          apiKey: aiKey,
-          timeout: config.ai.timeout,
-          maxRetries: config.ai.retryAttempts,
-        };
-
-        // 发送简单的测试请求
-        const testResponse = await fetch(testConfig.baseURL, {
-          method: "HEAD",
-          headers: {
-            Authorization: `Bearer ${testConfig.apiKey}`,
-          },
-        });
-
-        const isAIAvailable = testResponse.status !== 401;
+        // 使用LangChain AI服务测试连接
+        const isAIAvailable = await langchainAIService.testConnection();
         testResults.push({
           service: `${config.ai.provider.toUpperCase()} AI服务`,
           success: isAIAvailable,
@@ -597,9 +542,9 @@ const testConfiguration = async () => {
 const saveConfiguration = async () => {
   try {
     // 更新配置存储 - 使用正确的比较方式
-    const storeAI = configStore.ai?.value || {};
-    const storeMCP = configStore.mcp?.value || {};
-    const storeBrowser = configStore.browser?.value || {};
+    const storeAI = configStore.ai;
+    const storeMCP = configStore.mcp;
+    const storeBrowser = configStore.browser;
     let hasChangesValue = hasChanges.value;
 
     // 更新AI配置
@@ -609,17 +554,10 @@ const saveConfiguration = async () => {
         await configStore.switchProvider(config.ai.provider);
       }
 
-      // 更新API密钥
-      configStore.setAPIKey(
-        config.ai.provider,
-        config.ai.keys[config.ai.provider]
-      );
-
-      // 更新其他AI配置（需要扩展配置存储的方法）
+      // 更新AI配置
       configStore.updateAIConfig({
         provider: config.ai.provider,
-        endpoints: config.ai.endpoints,
-        keys: config.ai.keys,
+        apiKey: config.ai.apiKey,
         timeout: config.ai.timeout,
         retryAttempts: config.ai.retryAttempts,
       });

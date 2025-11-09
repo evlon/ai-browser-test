@@ -116,7 +116,7 @@ import { ref, onMounted, computed } from 'vue';
 import { useConfigStore } from '@/stores/config';
 import { useTestingStore } from '@/stores/testing';
 import { useUIStore } from '@/stores/ui';
-import { aiService } from '@/services/aiService';
+// import { aiService } from '@/services/aiService';
 import { getMCPService } from '@/services/mcpService';
 import { logger } from '@/utils/logger';
 import TestRequirementInput from '@/components/testing/TestRequirementInput.vue';
@@ -125,6 +125,7 @@ import BrowserControlPanel from '@/components/testing/BrowserControlPanel.vue';
 import ConfigPanel from '@/components/config/ConfigPanel.vue';
 import type { TestRequirement, TestPlan, GeneratedScript } from '@/types/testing';
 import { configManager } from '@/config/env';
+import { langchainAIService } from "@/services/langchainAIService";
 // 应用状态类型
 type AppStatus = 'loading' | 'error' | 'unconfigured' | 'ready';
 
@@ -204,7 +205,7 @@ const initializeUI = async (): Promise<boolean> => {
  */
 const initializeAIService = async (): Promise<boolean> => {
   try {
-    await aiService.initialize();
+    await langchainAIService.initialize();
     safeLog.info('AI服务初始化完成', 'ai');
     return true;
   } catch (error) {
@@ -245,7 +246,7 @@ const initializeApp = async () => {
 
     // 步骤2: 初始化配置状态
     await configStore.initialize();
-
+    
     // 步骤3: 检查配置状态
     if (!configStore.isConfigured) {
       appStatus.value = 'unconfigured';
@@ -306,7 +307,7 @@ const handleGeneratePlan = async (requirement: TestRequirement) => {
   try {
     testingStore.setTestRequirement(requirement);
     
-    const plan = await aiService.generateTestPlan({
+    const plan = await langchainAIService.generateTestPlan({
       url: requirement.url,
       description: requirement.description,
       requirements: requirement.steps.join('\n'),
@@ -423,7 +424,7 @@ const handleOptimizePlan = async (plan: TestPlan) => {
   }
 
   try {
-    const optimizedSteps = await aiService.optimizeTestCases({
+    const optimizedSteps = await langchainAIService.optimizeTestCases({
       testCases: plan.steps.map(step => step.description),
       feedback: '基于执行反馈进行优化',
       context: {

@@ -7,14 +7,7 @@ export interface AppConfig {
 
 export interface AIConfig {
   provider: 'deepseek' | 'minimax';
-  endpoints: {
-    deepseek: string;
-    minimax: string;
-  };
-  keys: {
-    deepseek: string;
-    minimax: string;
-  };
+  apiKey: string;
   timeout: number;
   retryAttempts: number;
 }

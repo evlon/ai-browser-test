@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
+import { createPersistedState } from 'pinia-plugin-persistedstate'
 import './index.css'
 import App from './App.vue'
 
@@ -8,6 +9,12 @@ const app = createApp(App)
 
 // 配置Pinia状态管理
 const pinia = createPinia()
+
+// 安装持久化插件
+pinia.use(createPersistedState({
+  storage: localStorage,
+  auto: true
+}))
 
 // 安装插件
 app.use(pinia)

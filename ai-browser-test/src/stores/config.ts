@@ -40,14 +40,7 @@ export const useConfigStore = defineStore(
 
     const ai = ref<AIConfig>({
       provider: "deepseek",
-      endpoints: {
-        deepseek: "https://api.deepseek.com",
-        minimax: "https://api.minimax.chat",
-      },
-      keys: {
-        deepseek: "",
-        minimax: "",
-      },
+      apiKey: "",
       timeout: 10000,
       retryAttempts: 3,
     });
@@ -76,8 +69,7 @@ export const useConfigStore = defineStore(
     const isDevelopment = computed(() => app.value.env === "development");
     const isDebugMode = computed(() => ai.value.timeout > 20000);
     const hasValidAPIKey = computed(() => {
-      const providerKey = ai.value.keys[currentProvider.value];
-      return providerKey && providerKey.trim() !== "";
+      return ai.value.apiKey && ai.value.apiKey.trim() !== "";
     });
     const isConfigured = computed(() => {
       return (
@@ -102,17 +94,31 @@ export const useConfigStore = defineStore(
         // 使用安全日志记录，避免配置未初始化时的错误
         console.log("[config] 初始化配置系统");
 
-        const config = configManager.getConfig();
+        // 检查是否已经有持久化的配置数据
+        const hasPersistedData = ai.value.apiKey !== "" || 
+                               mcp.value.serverUrl !== "ws://localhost:8931" ||
+                               browser.value.type !== "chromium";
 
-        // 更新状态
-        app.value = config.app;
-        ai.value = config.ai;
-        mcp.value = config.mcp;
-        browser.value = config.browser;
-        currentProvider.value = config.ai.provider;
+        if (!hasPersistedData) {
+          // 如果没有持久化数据，才从configManager读取默认配置
+          const config = configManager.getConfig();
+          
+          // 更新状态
+          app.value = config.app;
+          ai.value = config.ai;
+          mcp.value = config.mcp;
+          browser.value = config.browser;
+          currentProvider.value = config.ai.provider;
+          
+          console.log("[config] 使用默认配置初始化");
+        } else {
+          console.log("[config] 使用持久化配置数据");
+        }
 
         console.log("[config] 配置系统初始化完成", {
           provider: currentProvider.value,
+          hasPersistedData,
+          apiKey: ai.value.apiKey ? "已设置" : "未设置"
         });
         isInitialized.value = true;
       } catch (err) {
@@ -136,10 +142,9 @@ export const useConfigStore = defineStore(
         throw new AppError("配置未初始化", "CONFIG_NOT_INITIALIZED", "config");
       }
 
-      const providerKey = ai.value.keys[provider];
-      if (!providerKey) {
+      if (!ai.value.apiKey) {
         throw new AppError(
-          `缺少${provider}的API密钥`,
+          `缺少API密钥`,
           "MISSING_API_KEY",
           "config"
         );
@@ -153,13 +158,13 @@ export const useConfigStore = defineStore(
       );
     };
 
-    const setAPIKey = (provider: "deepseek" | "minimax", key: string) => {
+    const setAPIKey = (key: string) => {
       if (!isInitialized.value) {
         throw new AppError("配置未初始化", "CONFIG_NOT_INITIALIZED", "config");
       }
 
-      ai.value.keys[provider] = key;
-      logger.info("更新API密钥", { provider, hasKey: !!key }, "config");
+      ai.value.apiKey = key;
+      logger.info("更新API密钥", { hasKey: !!key }, "config");
     };
 
     const updateMCPConfig = (config: Partial<MCPConfig>) => {
@@ -237,10 +242,23 @@ export const useConfigStore = defineStore(
       }
 
       const provider = currentProvider.value;
+      const providerMapping = {
+        deepseek: {
+          endpoint: "https://api.deepseek.com",
+          model: "deepseek-chat",
+        },
+        minimax: {
+          endpoint: "https://api.minimax.chat",
+          model: "abab6.5s-chat",
+        }
+      };
+
+      const mapping = providerMapping[provider];
       return {
         name: provider,
-        endpoint: ai.value.endpoints[provider],
-        apiKey: ai.value.keys[provider],
+        endpoint: mapping.endpoint,
+        apiKey: ai.value.apiKey,
+        model: mapping.model,
         timeout: ai.value.timeout,
         retryAttempts: ai.value.retryAttempts,
       };
@@ -280,6 +298,6 @@ export const useConfigStore = defineStore(
     };
   },
   {
-    persist: false,
+    persist: true
   }
 );
