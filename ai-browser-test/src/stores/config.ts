@@ -1,0 +1,254 @@
+import { ref, computed, readonly } from 'vue';
+import { defineStore } from 'pinia';
+import { configManager } from '@/config/env';
+import { logger } from '@/utils/logger';
+import { AppError } from '@/utils/errorHandler';
+import type { AppConfig, AIConfig, MCPConfig, BrowserConfig } from '@/types/common';
+
+export interface ConfigState {
+  isInitialized: boolean;
+  isLoading: boolean;
+  app: AppConfig;
+  ai: AIConfig;
+  mcp: MCPConfig;
+  browser: BrowserConfig;
+  currentProvider: 'deepseek' | 'minimax';
+  error: string | null;
+  lastError: AppError | null;
+}
+
+export const useConfigStore = defineStore('config', () => {
+  // 状态
+  const isInitialized = ref(false);
+  const isLoading = ref(false);
+  const error = ref<string | null>(null);
+  const lastError = ref<AppError | null>(null);
+  
+  // 配置数据
+  const app = ref<AppConfig>({
+    name: 'AI驱动浏览器测试平台',
+    version: '1.0.0',
+    env: 'development',
+  });
+  
+  const ai = ref<AIConfig>({
+    provider: 'deepseek',
+    endpoints: {
+      deepseek: 'https://api.deepseek.com',
+      minimax: 'https://api.minimax.chat',
+    },
+    keys: {
+      deepseek: '',
+      minimax: '',
+    },
+    timeout: 10000,
+    retryAttempts: 3,
+  });
+  
+  const mcp = ref<MCPConfig>({
+    serverUrl: 'ws://localhost:3000',
+    timeout: 30000,
+    retryAttempts: 3,
+    connectionType: 'ws',
+  });
+  
+  const browser = ref<BrowserConfig>({
+    type: 'chromium',
+    headless: true,
+    timeout: 30000,
+    viewport: {
+      width: 1920,
+      height: 1080,
+    },
+  });
+  
+  const currentProvider = ref<'deepseek' | 'minimax'>('deepseek');
+
+  // 计算属性
+  const isProduction = computed(() => app.value.env === 'production');
+  const isDevelopment = computed(() => app.value.env === 'development');
+  const isDebugMode = computed(() => ai.value.timeout > 20000);
+  const hasValidAPIKey = computed(() => {
+    const providerKey = ai.value.keys[currentProvider.value];
+    return providerKey && providerKey.trim() !== '';
+  });
+  const isConfigured = computed(() => {
+    return (
+      isInitialized.value &&
+      hasValidAPIKey.value &&
+      mcp.value.serverUrl &&
+      mcp.value.serverUrl.startsWith('ws')
+    );
+  });
+
+  // 动作
+  const initialize = async () => {
+    if (isLoading.value || isInitialized.value) {
+      return;
+    }
+
+    isLoading.value = true;
+    error.value = null;
+    lastError.value = null;
+
+    try {
+      logger.info('初始化配置系统', 'config');
+
+      // 初始化配置管理器
+      const config = await configManager.initialize();
+      
+      // 更新状态
+      app.value = config.app;
+      ai.value = config.ai;
+      mcp.value = config.mcp;
+      browser.value = config.browser;
+      currentProvider.value = config.ai.provider;
+
+      isInitialized.value = true;
+      logger.info('配置系统初始化完成', { provider: currentProvider.value }, 'config');
+
+    } catch (err) {
+      const appError = new AppError(
+        `配置初始化失败: ${(err as Error).message}`,
+        'INIT_ERROR',
+        'config',
+        err as Error
+      );
+      
+      error.value = appError.message;
+      lastError.value = appError;
+      logger.error('配置初始化失败', { error: appError.message }, 'config');
+    } finally {
+      isLoading.value = false;
+    }
+  };
+
+  const switchProvider = async (provider: 'deepseek' | 'minimax') => {
+    if (!isInitialized.value) {
+      throw new AppError('配置未初始化', 'CONFIG_NOT_INITIALIZED', 'config');
+    }
+
+    const providerKey = ai.value.keys[provider];
+    if (!providerKey) {
+      throw new AppError(`缺少${provider}的API密钥`, 'MISSING_API_KEY', 'config');
+    }
+
+    currentProvider.value = provider;
+    logger.info('切换AI提供商', { from: ai.value.provider, to: provider }, 'config');
+  };
+
+  const setAPIKey = (provider: 'deepseek' | 'minimax', key: string) => {
+    if (!isInitialized.value) {
+      throw new AppError('配置未初始化', 'CONFIG_NOT_INITIALIZED', 'config');
+    }
+
+    ai.value.keys[provider] = key;
+    logger.info('更新API密钥', { provider, hasKey: !!key }, 'config');
+  };
+
+  const updateMCPConfig = (config: Partial<MCPConfig>) => {
+    if (!isInitialized.value) {
+      throw new AppError('配置未初始化', 'CONFIG_NOT_INITIALIZED', 'config');
+    }
+
+    mcp.value = { ...mcp.value, ...config };
+    logger.info('更新MCP配置', config, 'config');
+  };
+
+  const updateBrowserConfig = (config: Partial<BrowserConfig>) => {
+    if (!isInitialized.value) {
+      throw new AppError('配置未初始化', 'CONFIG_NOT_INITIALIZED', 'config');
+    }
+
+    browser.value = { ...browser.value, ...config };
+    logger.info('更新浏览器配置', config, 'config');
+  };
+
+  const reset = () => {
+    isInitialized.value = false;
+    isLoading.value = false;
+    error.value = null;
+    lastError.value = null;
+    configManager.reset();
+    logger.info('重置配置', 'config');
+  };
+
+  const validate = () => {
+    const errors: string[] = [];
+
+    // 验证API密钥
+    if (!hasValidAPIKey.value) {
+      errors.push(`缺少${currentProvider.value}的API密钥`);
+    }
+
+    // 验证MCP配置
+    if (!mcp.value.serverUrl) {
+      errors.push('MCP服务器URL未配置');
+    } else if (!mcp.value.serverUrl.startsWith('ws')) {
+      errors.push('MCP服务器URL格式无效');
+    }
+
+    // 验证浏览器配置
+    if (browser.value.timeout <= 0) {
+      errors.push('浏览器超时时间必须大于0');
+    }
+
+    if (browser.value.viewport.width <= 0 || browser.value.viewport.height <= 0) {
+      errors.push('浏览器视口尺寸无效');
+    }
+
+    return {
+      isValid: errors.length === 0,
+      errors,
+    };
+  };
+
+  const getCurrentProviderConfig = () => {
+    if (!isInitialized.value) {
+      throw new AppError('配置未初始化', 'CONFIG_NOT_INITIALIZED', 'config');
+    }
+
+    const provider = currentProvider.value;
+    return {
+      name: provider,
+      endpoint: ai.value.endpoints[provider],
+      apiKey: ai.value.keys[provider],
+      timeout: ai.value.timeout,
+      retryAttempts: ai.value.retryAttempts,
+    };
+  };
+
+  return {
+    // 状态
+    isInitialized: readonly(isInitialized),
+    isLoading: readonly(isLoading),
+    error: readonly(error),
+    lastError: readonly(lastError),
+    
+    // 配置
+    app: readonly(app),
+    ai: readonly(ai),
+    mcp: readonly(mcp),
+    browser: readonly(browser),
+    currentProvider: readonly(currentProvider),
+    
+    // 计算属性
+    isProduction,
+    isDevelopment,
+    isDebugMode,
+    hasValidAPIKey,
+    isConfigured,
+    
+    // 动作
+    initialize,
+    switchProvider,
+    setAPIKey,
+    updateMCPConfig,
+    updateBrowserConfig,
+    reset,
+    validate,
+    getCurrentProviderConfig,
+  };
+}, {
+  persist: false,
+});
