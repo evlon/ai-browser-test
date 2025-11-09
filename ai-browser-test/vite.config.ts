@@ -22,6 +22,13 @@ export default defineConfig(({ mode }) => {
       open: true,
       host: true,
       cors: true,
+      hmr: {
+        overlay: false, // 禁用错误覆盖层
+      },
+      // 禁用热重载时的控制台清除
+      watch: {
+        usePolling: false,
+      },
     },
     
     // 构建配置

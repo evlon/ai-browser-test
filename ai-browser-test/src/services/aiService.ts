@@ -100,6 +100,11 @@ export class DeepseekProvider implements AIProvider {
   }
 
   private async callAPI(request: AIRequest): Promise<AIResponse> {
+    // 检查API密钥是否有效
+    if (!this.config.apiKey || this.config.apiKey.trim() === '') {
+      throw new AppError('API密钥未配置，请先配置有效的API密钥', 'API_KEY_MISSING', 'ai');
+    }
+
     const response = await errorHandler.retry(
       async () => {
         const res = await fetch(this.config.baseURL + '/chat/completions', {
@@ -112,12 +117,20 @@ export class DeepseekProvider implements AIProvider {
         });
 
         if (!res.ok) {
+          // 401错误直接抛出，不重试
+          if (res.status === 401) {
+            throw new AppError('API密钥无效或未授权，请检查API密钥配置', 'API_UNAUTHORIZED', 'ai');
+          }
           throw new AppError(`API请求失败: ${res.status} ${res.statusText}`, 'API_ERROR', 'ai');
         }
 
         return (await res.json()) as AIResponse;
       },
-      { maxAttempts: this.config.maxRetries },
+      { 
+        maxAttempts: this.config.maxRetries,
+        // 对于401错误不重试
+        shouldRetry: (error: Error) => !error.message.includes('API_UNAUTHORIZED')
+      },
       'deepseek-api'
     );
 

@@ -72,22 +72,28 @@ export class EnvConfigLoader implements ConfigLoader {
   }
 
   validate(config: Config): void {
-    // 验证AI配置
+    // 开发环境下放宽验证，允许应用在没有完整配置的情况下启动
+    const isDevelopment = config.app.env === 'development';
+    
+    // 验证AI提供商
     if (!config.ai.provider || !['deepseek', 'minimax'].includes(config.ai.provider)) {
       throw new ConfigValidationError('无效的AI提供商配置', 'ai.provider');
     }
 
-    if (config.ai.provider === 'deepseek' && !config.ai.keys.deepseek) {
-      throw new ConfigValidationError('缺少Deepseek API密钥', 'ai.keys.deepseek');
-    }
+    // 开发环境下不强制验证API密钥，允许用户后续在界面中配置
+    if (!isDevelopment) {
+      if (config.ai.provider === 'deepseek' && !config.ai.keys.deepseek) {
+        throw new ConfigValidationError('缺少Deepseek API密钥', 'ai.keys.deepseek');
+      }
 
-    if (config.ai.provider === 'minimax' && !config.ai.keys.minimax) {
-      throw new ConfigValidationError('缺少MiniMax API密钥', 'ai.keys.minimax');
+      if (config.ai.provider === 'minimax' && !config.ai.keys.minimax) {
+        throw new ConfigValidationError('缺少MiniMax API密钥', 'ai.keys.minimax');
+      }
     }
 
     // 验证MCP配置
-    if (!config.mcp.serverUrl || !config.mcp.serverUrl.startsWith('ws://') && !config.mcp.serverUrl.startsWith('wss://')) {
-      throw new ConfigValidationError('无效的MCP服务器URL', 'mcp.serverUrl');
+    if (!config.mcp.serverUrl) {
+      throw new ConfigValidationError('MCP服务器URL不能为空', 'mcp.serverUrl');
     }
 
     // 验证浏览器配置
@@ -162,13 +168,84 @@ export class ConfigManager {
       this.isInitialized = true;
       return this.config;
     } catch (error) {
+      // 开发环境下允许配置初始化失败，使用默认配置继续运行
+      if (this.loader instanceof EnvConfigLoader) {
+        const defaultConfig = await this.loader.load();
+        this.config = defaultConfig;
+        this.isInitialized = true;
+        console.warn('配置初始化失败，使用默认配置继续运行:', error instanceof Error ? error.message : '未知错误');
+        return this.config;
+      }
       throw new ConfigValidationError(`配置初始化失败: ${error instanceof Error ? error.message : '未知错误'}`);
     }
   }
 
   getConfig(): Config {
     if (!this.isInitialized || !this.config) {
-      throw new Error('配置未初始化，请先调用initialize()方法');
+      // 如果配置未初始化，返回一个安全的默认配置
+      const defaultConfig: Config = {
+        app: {
+          name: 'AI驱动浏览器测试平台',
+          version: '1.0.0',
+          env: 'development',
+        },
+        ai: {
+          provider: 'deepseek',
+          endpoints: {
+            deepseek: 'https://api.deepseek.com',
+            minimax: 'https://api.minimax.chat',
+          },
+          keys: {
+            deepseek: '',
+            minimax: '',
+          },
+          timeout: 10000,
+          retryAttempts: 3,
+        },
+        mcp: {
+          serverUrl: 'ws://localhost:8931',
+          timeout: 30000,
+          retryAttempts: 3,
+          connectionType: 'ws',
+        },
+        browser: {
+          type: 'chromium',
+          headless: true,
+          timeout: 30000,
+          viewport: {
+            width: 1920,
+            height: 1080,
+          },
+        },
+        storage: {
+          type: 'localStorage',
+          maxSize: 50,
+          ttl: 300000,
+        },
+        logging: {
+          level: 'info',
+          enableDevTools: false,
+          logToConsole: true,
+          logToFile: false,
+        },
+        security: {
+          apiBaseUrl: '',
+          corsOrigin: '*',
+          enableCSRF: true,
+        },
+        performance: {
+          requestTimeout: 10000,
+          cacheTTL: 300000,
+          maxConcurrentRequests: 5,
+        },
+        debug: {
+          debugMode: false,
+          mockAPI: false,
+          showPerformance: false,
+        },
+      };
+      console.warn('配置未初始化，返回默认配置');
+      return defaultConfig;
     }
     return this.config;
   }

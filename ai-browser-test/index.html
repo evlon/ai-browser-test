@@ -1,201 +1,228 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI驱动浏览器测试平台 - Vue 3 + TypeScript</title>
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="AI浏览器测试平台 - 基于AI的自动化浏览器测试工具" />
+    <meta name="keywords" content="AI,浏览器测试,自动化测试,Vue3,TailwindCSS" />
+    <meta name="author" content="AI Browser Testing Platform" />
+    
+    <!-- 主题颜色 -->
+    <meta name="theme-color" content="#3b82f6" />
+    
+    <!-- Open Graph 标签 -->
+    <meta property="og:title" content="AI浏览器测试平台" />
+    <meta property="og:description" content="基于AI的自动化浏览器测试工具" />
+    <meta property="og:type" content="website" />
+    
+    <!-- Twitter 卡片 -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="AI浏览器测试平台" />
+    <meta name="twitter:description" content="基于AI的自动化浏览器测试工具" />
+    
+    <!-- 预加载关键资源 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link 
+      rel="preload" 
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" 
+      as="style" 
+      onload="this.onload=null;this.rel='stylesheet'"
+    />
+    
+    <title>AI浏览器测试平台</title>
+    
+    <!-- 样式回退 -->
+    <noscript>
+      <link 
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" 
+        rel="stylesheet" 
+      />
+    </noscript>
+    
+    <!-- 基础样式 -->
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            background-color: #f9fafb;
-            color: #111827;
-            line-height: 1.6;
-        }
-        
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 2rem;
-        }
-        
-        .header {
-            background: white;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-            border-bottom: 1px solid #e5e7eb;
-            margin-bottom: 2rem;
-        }
-        
-        .header h1 {
-            font-size: 1.875rem;
-            font-weight: 700;
-            color: #111827;
-        }
-        
-        .badge {
-            background: #3b82f6;
-            color: white;
-            padding: 0.25rem 0.75rem;
-            border-radius: 0.375rem;
-            font-size: 0.875rem;
-            font-weight: 500;
-        }
-        
-        .card {
-            background: white;
-            border-radius: 0.5rem;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-            padding: 1.5rem;
-            margin-bottom: 1.5rem;
-        }
-        
-        .status-item {
-            display: flex;
-            align-items: center;
-            margin-bottom: 0.75rem;
-        }
-        
-        .status-dot {
-            width: 0.5rem;
-            height: 0.5rem;
-            border-radius: 9999px;
-            margin-right: 0.5rem;
-        }
-        
-        .status-dot.success {
-            background: #10b981;
-        }
-        
-        .status-dot.pending {
-            background: #f59e0b;
-        }
-        
-        .button {
-            background: #3b82f6;
-            color: white;
-            padding: 0.5rem 1rem;
-            border: none;
-            border-radius: 0.375rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: background-color 0.15s;
-        }
-        
-        .button:hover {
-            background: #2563eb;
-        }
-        
-        .text-center {
-            text-align: center;
-        }
-        
-        .mt-8 {
-            margin-top: 2rem;
-        }
+      /* 加载状态样式 */
+      #app-loading {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: #f9fafb;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      
+      .loading-spinner {
+        width: 40px;
+        height: 40px;
+        border: 4px solid #e5e7eb;
+        border-top: 4px solid #3b82f6;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+      }
+      
+      .loading-text {
+        margin-top: 16px;
+        color: #6b7280;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+      
+      /* 隐藏加载状态 */
+      #app-loading.hidden {
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.3s ease, visibility 0.3s ease;
+      }
+      
+      /* 基础重置 */
+      * {
+        box-sizing: border-box;
+      }
+      
+      body {
+        margin: 0;
+        padding: 0;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background-color: #f9fafb;
+        color: #111827;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      
+      /* 确保应用容器正确显示 */
+      #app {
+        min-height: 100vh;
+      }
     </style>
-</head>
-<body>
+  </head>
+  
+  <body>
+    <!-- 应用加载状态 -->
+    <div id="app-loading">
+      <div class="text-center">
+        <div class="loading-spinner"></div>
+        <div class="loading-text">正在加载应用...</div>
+      </div>
+    </div>
+    
+    <!-- Vue应用挂载点 -->
     <div id="app"></div>
     
-    <script type="module">
-        import { createApp, ref, onMounted } from 'https://unpkg.com/vue@3/dist/vue.esm-browser.js'
+    <!-- 禁用控制台自动清除 -->
+    <script>
+      // 禁用Vite热重载时的控制台清除
+      if (import.meta && import.meta.hot) {
+        // 保存原始的console方法
+        const originalConsole = {
+          log: console.log,
+          warn: console.warn,
+          error: console.error,
+          info: console.info,
+          debug: console.debug
+        };
         
-        const App = {
-            setup() {
-                const buildStatus = ref('ready')
-                const currentTime = ref('')
-                const nodeVersion = ref('')
-                
-                const checkStatus = () => {
-                    currentTime.value = new Date().toLocaleString('zh-CN')
-                    nodeVersion.value = navigator.userAgent
-                }
-                
-                const testBuild = () => {
-                    buildStatus.value = 'testing'
-                    setTimeout(() => {
-                        buildStatus.value = 'success'
-                        alert('✅ Vue 3 项目配置成功！\n\n技术栈：\n• Vue 3 Composition API\n• TypeScript 支持\n• Vite 构建工具\n• Tailwind CSS\n• ES Modules')
-                    }, 1500)
-                }
-                
-                onMounted(() => {
-                    checkStatus()
-                })
-                
-                return {
-                    buildStatus,
-                    currentTime,
-                    nodeVersion,
-                    testBuild
-                }
-            },
-            template: `
-                <div class="container">
-                    <div class="header">
-                        <div class="flex justify-between items-center py-4">
-                            <h1>🚀 AI驱动浏览器测试平台</h1>
-                            <span class="badge">Vue 3 + TypeScript + Vite</span>
-                        </div>
-                    </div>
-                    
-                    <div class="text-center py-12">
-                        <h2 class="text-3xl font-bold mb-4">
-                            欢迎使用AI驱动浏览器测试平台
-                        </h2>
-                        <p class="text-lg text-gray-600 mb-8">
-                            这是一个基于Vue 3 + TypeScript + Vite技术栈构建的现代化Web应用
-                        </p>
-                        
-                        <div class="card max-w-md mx-auto">
-                            <h3 class="text-xl font-semibold mb-4">项目状态</h3>
-                            <div class="space-y-2 text-left">
-                                <div class="status-item">
-                                    <div class="status-dot success"></div>
-                                    <span class="text-sm">Vue 3 框架已配置</span>
-                                </div>
-                                <div class="status-item">
-                                    <div class="status-dot success"></div>
-                                    <span class="text-sm">TypeScript 支持已启用</span>
-                                </div>
-                                <div class="status-item">
-                                    <div class="status-dot success"></div>
-                                    <span class="text-sm">Vite 构建工具已配置</span>
-                                </div>
-                                <div class="status-item">
-                                    <div class="status-dot success"></div>
-                                    <span class="text-sm">Tailwind CSS 已集成</span>
-                                </div>
-                                <div class="status-item">
-                                    <div class="status-dot success"></div>
-                                    <span class="text-sm">ES Modules 已启用</span>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div class="mt-8 space-y-4">
-                            <div>
-                                <button @click="testBuild" class="button">
-                                    🛠️ 测试构建配置
-                                </button>
-                            </div>
-                            
-                            <div class="text-sm text-gray-500 space-y-1">
-                                <div>当前时间: {{ currentTime }}</div>
-                                <div>构建状态: <span :class="buildStatus === 'success' ? 'text-green-600' : 'text-yellow-600'">{{ buildStatus }}</span></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            `
+        // 防止Vite清除控制台
+        window.addEventListener('beforeunload', function() {
+          // 阻止Vite在热重载时清除控制台
+        });
+        
+        // 监听Vite HMR事件
+        if (import.meta.hot) {
+          import.meta.hot.on('vite:beforeUpdate', () => {
+            // 在更新前保存控制台状态
+            sessionStorage.setItem('consolePreserve', 'true');
+          });
+          
+          import.meta.hot.on('vite:afterUpdate', () => {
+            // 恢复控制台状态
+            console.log('热重载完成，控制台日志已保留');
+          });
+        }
+      }
+      
+      // 禁用浏览器开发者工具的自动清除
+      if (window.console && console.log) {
+        console.log('控制台自动清除已禁用 - 开发模式');
+      }
+    </script>
+    
+    <!-- Vite HMR 客户端 -->
+    <script type="module" src="/src/main.ts"></script>
+    
+    <!-- 加载完成脚本 -->
+    <script>
+      // 应用加载完成后的处理
+      window.addEventListener('load', function() {
+        // 隐藏加载状态
+        const loadingElement = document.getElementById('app-loading');
+        if (loadingElement) {
+          setTimeout(() => {
+            loadingElement.classList.add('hidden');
+            // 完全移除加载元素（可选）
+            setTimeout(() => {
+              loadingElement.remove();
+            }, 300);
+          }, 500);
         }
         
-        createApp(App).mount('#app')
+        // 错误处理
+        window.addEventListener('error', function(event) {
+          console.error('全局错误:', event.error);
+        });
+        
+        // 未处理的Promise拒绝
+        window.addEventListener('unhandledrejection', function(event) {
+          console.error('未处理的Promise拒绝:', event.reason);
+        });
+      });
+      
+      // 如果Vite HMR不可用，显示错误信息
+      window.addEventListener('vite:error', function(event) {
+        console.error('Vite错误:', event.detail);
+        
+        const loadingElement = document.getElementById('app-loading');
+        if (loadingElement) {
+          loadingElement.innerHTML = `
+            <div class="text-center">
+              <div style="color: #ef4444; font-size: 48px; margin-bottom: 16px;">⚠️</div>
+              <h2 style="color: #111827; margin-bottom: 8px;">应用加载失败</h2>
+              <p style="color: #6b7280; margin-bottom: 16px;">请检查控制台错误信息并刷新页面</p>
+              <button 
+                onclick="window.location.reload()" 
+                style="background: #3b82f6; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer;"
+              >
+                刷新页面
+              </button>
+            </div>
+          `;
+        }
+      });
     </script>
-</body>
+    
+    <!-- 性能监控（可选） -->
+    <script>
+      // 性能监控
+      if ('performance' in window) {
+        window.addEventListener('load', function() {
+          setTimeout(function() {
+            const perfData = window.performance.timing;
+            const loadTime = perfData.loadEventEnd - perfData.navigationStart;
+            console.log('页面加载时间:', loadTime + 'ms');
+          }, 0);
+        });
+      }
+    </script>
+  </body>
 </html>

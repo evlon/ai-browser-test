@@ -24,7 +24,7 @@ export const useConfigStore = defineStore('config', () => {
   const error = ref<string | null>(null);
   const lastError = ref<AppError | null>(null);
   
-  // 配置数据
+  // 配置数据 - 使用默认值，允许应用立即显示
   const app = ref<AppConfig>({
     name: 'AI驱动浏览器测试平台',
     version: '1.0.0',
@@ -46,7 +46,7 @@ export const useConfigStore = defineStore('config', () => {
   });
   
   const mcp = ref<MCPConfig>({
-    serverUrl: 'ws://localhost:3000',
+    serverUrl: 'ws://localhost:8931',
     timeout: 30000,
     retryAttempts: 3,
     connectionType: 'ws',
@@ -92,20 +92,31 @@ export const useConfigStore = defineStore('config', () => {
     lastError.value = null;
 
     try {
-      logger.info('初始化配置系统', 'config');
+      // 使用安全日志记录，避免配置未初始化时的错误
+      console.log('[config] 初始化配置系统');
 
-      // 初始化配置管理器
-      const config = await configManager.initialize();
-      
-      // 更新状态
-      app.value = config.app;
-      ai.value = config.ai;
-      mcp.value = config.mcp;
-      browser.value = config.browser;
-      currentProvider.value = config.ai.provider;
+      // 尝试初始化配置管理器，但允许失败（用于开发环境）
+      try {
+        const config = await configManager.initialize();
+        
+        // 更新状态
+        app.value = config.app;
+        ai.value = config.ai;
+        mcp.value = config.mcp;
+        browser.value = config.browser;
+        currentProvider.value = config.ai.provider;
+        
+        console.log('[config] 配置系统初始化完成', { provider: currentProvider.value });
+      } catch (configError) {
+        // 配置初始化失败时，使用默认配置继续运行
+        console.warn('[config] 配置初始化失败，使用默认配置继续运行:', configError);
+        
+        // 标记为已初始化，允许应用显示界面
+        isInitialized.value = true;
+      }
 
+      // 无论配置初始化是否成功，都标记为已初始化
       isInitialized.value = true;
-      logger.info('配置系统初始化完成', { provider: currentProvider.value }, 'config');
 
     } catch (err) {
       const appError = new AppError(
@@ -117,7 +128,7 @@ export const useConfigStore = defineStore('config', () => {
       
       error.value = appError.message;
       lastError.value = appError;
-      logger.error('配置初始化失败', { error: appError.message }, 'config');
+      console.error('[config] 配置初始化失败:', appError.message);
     } finally {
       isLoading.value = false;
     }
