@@ -124,7 +124,7 @@ import AITestPlan from '@/components/testing/AITestPlan.vue';
 import BrowserControlPanel from '@/components/testing/BrowserControlPanel.vue';
 import ConfigPanel from '@/components/config/ConfigPanel.vue';
 import type { TestRequirement, TestPlan, GeneratedScript } from '@/types/testing';
-
+import { configManager } from '@/config/env';
 // 应用状态类型
 type AppStatus = 'loading' | 'error' | 'unconfigured' | 'ready';
 
@@ -198,19 +198,6 @@ const initializeUI = async (): Promise<boolean> => {
   }
 };
 
-/**
- * 初始化配置系统
- */
-const initializeConfig = async (): Promise<boolean> => {
-  try {
-    await configStore.initialize();
-    safeLog.info('配置系统初始化完成', 'config');
-    return true;
-  } catch (error) {
-    safeLog.error('配置系统初始化失败', { error: (error as Error).message }, 'config');
-    return false;
-  }
-};
 
 /**
  * 初始化AI服务
@@ -256,12 +243,8 @@ const initializeApp = async () => {
       throw new Error('UI Store初始化失败');
     }
 
-    // 步骤2: 初始化配置系统
-    safeLog.info('开始初始化配置系统', 'app');
-    const configInitialized = await initializeConfig();
-    if (!configInitialized) {
-      throw new Error('配置系统初始化失败');
-    }
+    // 步骤2: 初始化配置状态
+    await configStore.initialize();
 
     // 步骤3: 检查配置状态
     if (!configStore.isConfigured) {

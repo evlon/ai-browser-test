@@ -5,7 +5,11 @@ import { Config, ConfigLoader, ConfigValidationError } from '@/types/common';
  */
 export class EnvConfigLoader implements ConfigLoader {
   async load(): Promise<Config> {
-    const config: Config = {
+    return this.loadSync();
+  }
+
+  loadSync() : Config {
+     const config: Config = {
       app: {
         name: this.getEnvVar('APP_NAME', 'AI驱动浏览器测试平台'),
         version: this.getEnvVar('APP_VERSION', '1.0.0'),
@@ -25,7 +29,7 @@ export class EnvConfigLoader implements ConfigLoader {
         retryAttempts: this.getNumberEnvVar('VITE_MAX_CONCURRENT_REQUESTS', 3),
       },
       mcp: {
-        serverUrl: this.getEnvVar('VITE_MCP_SERVER_URL', 'ws://localhost:3000'),
+        serverUrl: this.getEnvVar('VITE_MCP_SERVER_URL', 'http://localhost:8931/mcp'),
         timeout: this.getNumberEnvVar('VITE_MCP_TIMEOUT', 30000),
         retryAttempts: this.getNumberEnvVar('VITE_MCP_RETRY_ATTEMPTS', 3),
         connectionType: this.getConnectionType(),
@@ -112,17 +116,35 @@ export class EnvConfigLoader implements ConfigLoader {
   }
 
   private getEnvVar(key: string, defaultValue: string = ''): string {
-    return import.meta.env[key] || defaultValue;
+    // 安全地获取环境变量，避免在非模块环境中使用 import.meta
+    try {
+      // 在 Vite 环境中使用 import.meta.env
+      // 使用不同的变量名避免语法冲突
+      const metaImport = (globalThis as any).import;
+      if (typeof metaImport !== 'undefined' && metaImport.meta && metaImport.meta.env) {
+        return metaImport.meta.env[key] || defaultValue;
+      }
+    } catch (error) {
+      // 如果 import.meta 不可用，使用默认值
+      console.warn(`无法访问 import.meta.env，使用默认值: ${key}`);
+    }
+    
+    // 尝试从 window 对象获取环境变量（适用于开发环境）
+    if (typeof window !== 'undefined' && (window as any).__ENV__) {
+      return (window as any).__ENV__[key] || defaultValue;
+    }
+    
+    return defaultValue;
   }
 
   private getNumberEnvVar(key: string, defaultValue: number): number {
-    const value = import.meta.env[key];
+    const value = this.getEnvVar(key, '');
     const numValue = parseInt(value, 10);
     return isNaN(numValue) ? defaultValue : numValue;
   }
 
   private getBooleanEnvVar(key: string, defaultValue: boolean): boolean {
-    const value = import.meta.env[key];
+    const value = this.getEnvVar(key, '');
     if (typeof value === 'string') {
       return value.toLowerCase() === 'true';
     }
@@ -132,9 +154,12 @@ export class EnvConfigLoader implements ConfigLoader {
     return defaultValue;
   }
 
-  private getConnectionType(): 'ws' | 'wss' {
-    const serverUrl = this.getEnvVar('VITE_MCP_SERVER_URL', 'ws://localhost:3000');
-    return serverUrl.startsWith('wss://') ? 'wss' : 'ws';
+  private getConnectionType(): 'http' | 'https' | 'ws' | 'wss' {
+    const serverUrl = this.getEnvVar('VITE_MCP_SERVER_URL', 'http://localhost:8931/mcp');
+    if (serverUrl.startsWith('https://')) return 'https';
+    if (serverUrl.startsWith('wss://')) return 'wss';
+    if (serverUrl.startsWith('ws://')) return 'ws';
+    return 'http';
   }
 }
 
@@ -144,11 +169,12 @@ export class EnvConfigLoader implements ConfigLoader {
 export class ConfigManager {
   private static instance: ConfigManager;
   private config: Config | null = null;
-  private loader: ConfigLoader;
+  private loader: EnvConfigLoader;
   private isInitialized = false;
 
   private constructor() {
     this.loader = new EnvConfigLoader();
+    this.initialize();
   }
 
   public static getInstance(): ConfigManager {
@@ -158,22 +184,25 @@ export class ConfigManager {
     return ConfigManager.instance;
   }
 
-  async initialize(): Promise<Config> {
+  private initialize(): Config {
     if (this.isInitialized) {
       return this.config!;
     }
 
     try {
-      this.config = await this.loader.load();
+      this.config = this.loader.loadSync();
       this.isInitialized = true;
+      console.log('[config] 配置管理器初始化成功');
       return this.config;
     } catch (error) {
-      // 开发环境下允许配置初始化失败，使用默认配置继续运行
+      // 开发环境下允许配置初始化失败，使用硬编码的默认配置继续运行
       if (this.loader instanceof EnvConfigLoader) {
-        const defaultConfig = await this.loader.load();
-        this.config = defaultConfig;
+        console.warn('[config] 配置初始化失败，使用默认配置继续运行:', error instanceof Error ? error.message : '未知错误');
+        
+        // 使用硬编码的默认配置，避免再次调用可能失败的 loader.load()      
+        
+        this.config = this.getDefaultConfig();
         this.isInitialized = true;
-        console.warn('配置初始化失败，使用默认配置继续运行:', error instanceof Error ? error.message : '未知错误');
         return this.config;
       }
       throw new ConfigValidationError(`配置初始化失败: ${error instanceof Error ? error.message : '未知错误'}`);
@@ -183,6 +212,12 @@ export class ConfigManager {
   getConfig(): Config {
     if (!this.isInitialized || !this.config) {
       // 如果配置未初始化，返回一个安全的默认配置
+      return this.initialize();
+    }
+    return this.config;
+  }
+
+  getDefaultConfig(): Config {
       const defaultConfig: Config = {
         app: {
           name: 'AI驱动浏览器测试平台',
@@ -203,10 +238,10 @@ export class ConfigManager {
           retryAttempts: 3,
         },
         mcp: {
-          serverUrl: 'ws://localhost:8931',
+          serverUrl: 'http://localhost:8931/mcp',
           timeout: 30000,
           retryAttempts: 3,
-          connectionType: 'ws',
+          connectionType: 'http',
         },
         browser: {
           type: 'chromium',
@@ -246,8 +281,6 @@ export class ConfigManager {
       };
       console.warn('配置未初始化，返回默认配置');
       return defaultConfig;
-    }
-    return this.config;
   }
 
   get<K extends keyof Config>(key: K): Config[K] {

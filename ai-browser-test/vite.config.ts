@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
     // 路径别名
     resolve: {
       alias: {
-        '@': fileURLToPath(new URL('./src', import.meta.url))
+        '@': fileURLToPath(new URL('./src', import.meta ? import.meta.url : new URL(import.meta.url)))
       }
     },
     
