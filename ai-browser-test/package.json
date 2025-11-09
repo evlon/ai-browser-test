@@ -11,14 +11,15 @@
   "dependencies": {
     "@langchain/core": "^1.0.3",
     "@langchain/openai": "^1.0.0",
-    "@pinia-plugin-persistedstate/nuxt": "^1.2.1",
+    "@modelcontextprotocol/sdk": "^1.21.1",
     "@tailwindcss/postcss": "^4.1.17",
     "autoprefixer": "^10.4.21",
     "langchain": "^1.0.3",
-    "pinia": "^2.1.7",
-    "pinia-plugin-persistedstate": "^4.7.1",
+    "pinia": "^2.3.1",
+    "pinia-plugin-persistedstate": "3",
     "tailwindcss": "^4.1.17",
-    "vue": "^3.4.21"
+    "vue": "^3.4.21",
+    "zod": "~3.25.76"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.0.4",

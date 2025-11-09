@@ -1,25 +1,21 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { WebSocketClientTransport } from "@modelcontextprotocol/sdk/client/websocket.js";
 import { logger } from '@/utils/logger';
 import { MCPError } from '@/utils/errorHandler';
-import type { MCPRequest, MCPResponse, MCPConnection } from '@/types/api';
+import type { MCPConnection } from '@/types/api';
 
 /**
- * MCP服务类 - 负责与MCP服务器通信
+ * MCP服务类 - 使用@modelcontextprotocol/sdk SDK
  */
 export class MCPService {
-  private connection: WebSocket | null = null;
-  private reconnectAttempts = 0;
-  private maxReconnectAttempts = 3;
-  private reconnectDelay = 5000;
-  private isConnecting = false;
-  private pendingRequests = new Map<string, {
-    resolve: (value: any) => void;
-    reject: (reason: any) => void;
-    timeout: NodeJS.Timeout;
-  }>();
-
+  private client: Client | null = null;
+  private transport: WebSocketClientTransport | StdioClientTransport | null = null;
   private connectionStatus: MCPConnection = {
     connected: false,
     lastPing: new Date(),
+    reconnectAttempts: 0,
+    maxReconnectAttempts: 3,
   };
 
   constructor(private serverUrl: string) {
@@ -38,162 +34,106 @@ export class MCPService {
    * 连接到MCP服务器
    */
   async connect(): Promise<void> {
-    if (this.isConnecting || this.connection?.readyState === WebSocket.OPEN) {
+    if (this.client) {
       return;
     }
 
-    this.isConnecting = true;
+    try {
+      logger.info('正在连接MCP服务器', { url: this.serverUrl }, 'mcp');
 
-    return new Promise((resolve, reject) => {
-      try {
-        logger.info('正在连接MCP服务器', { url: this.serverUrl }, 'mcp');
-
-        this.connection = new WebSocket(this.serverUrl);
-
-        this.connection.onopen = () => {
-          logger.info('MCP服务器连接成功', { url: this.serverUrl }, 'mcp');
-          this.connectionStatus.connected = true;
-          this.connectionStatus.lastPing = new Date();
-          this.reconnectAttempts = 0;
-          this.isConnecting = false;
-          resolve();
-        };
-
-        this.connection.onmessage = (event) => {
-          try {
-            const response: MCPResponse = JSON.parse(event.data);
-            this.handleResponse(response);
-          } catch (error) {
-            logger.error('解析MCP响应失败', { 
-              error: (error as Error).message,
-              data: event.data 
-            }, 'mcp');
+      // 创建WebSocket传输层
+      this.transport = new WebSocketClientTransport(this.serverUrl);
+      
+      // 创建MCP客户端
+      this.client = new Client(
+        {
+          name: "ai-browser-test",
+          version: "1.0.0",
+        },
+        {
+          capabilities: {
+            tools: {},
+            resources: {},
+            prompts: {},
           }
-        };
+        }
+      );
 
-        this.connection.onclose = (event) => {
-          logger.warn('MCP服务器连接关闭', { 
-            code: event.code,
-            reason: event.reason,
-            wasClean: event.wasClean 
-          }, 'mcp');
-          
-          this.connectionStatus.connected = false;
-          this.isConnecting = false;
-          
-          // 清理待处理请求
-          this.pendingRequests.forEach((request, id) => {
-            request.reject(new MCPError('连接已关闭', 'connection_closed'));
-            clearTimeout(request.timeout);
-          });
-          this.pendingRequests.clear();
+      // 连接到服务器
+      await this.client.connect(this.transport);
 
-          // 尝试重连
-          if (this.reconnectAttempts < this.maxReconnectAttempts) {
-            setTimeout(() => {
-              this.reconnectAttempts++;
-              this.connect().catch(() => {
-                // 重连失败，继续重试或最终失败
-              });
-            }, this.reconnectDelay);
-          }
-        };
+      logger.info('MCP服务器连接成功', { url: this.serverUrl }, 'mcp');
+      this.connectionStatus.connected = true;
+      this.connectionStatus.lastPing = new Date();
 
-        this.connection.onerror = (error) => {
-          logger.error('MCP服务器连接错误', { error }, 'mcp');
-          this.isConnecting = false;
-          reject(new MCPError('连接失败', 'connection_error'));
-        };
-
-        // 设置连接超时
-        setTimeout(() => {
-          if (this.connection?.readyState !== WebSocket.OPEN) {
-            this.connection?.close();
-            reject(new MCPError('连接超时', 'connection_timeout'));
-          }
-        }, 10000);
-
-      } catch (error) {
-        this.isConnecting = false;
-        reject(new MCPError(`连接失败: ${(error as Error).message}`, 'connection_error'));
-      }
-    });
+    } catch (error) {
+      logger.error('MCP服务器连接失败', { 
+        error: (error as Error).message,
+        url: this.serverUrl 
+      }, 'mcp');
+      throw new MCPError(`连接失败: ${(error as Error).message}`, 'connection_error');
+    }
   }
 
   /**
-   * 发送请求到MCP服务器
+   * 获取可用工具列表
    */
-  async request(method: string, params?: any): Promise<any> {
-    if (!this.connection || this.connection.readyState !== WebSocket.OPEN) {
+  async listTools(): Promise<any[]> {
+    if (!this.client) {
       throw new MCPError('MCP服务器未连接', 'not_connected');
     }
 
-    const requestId = this.generateRequestId();
-    const request: MCPRequest = {
-      id: requestId,
-      method,
-      params: params || {},
-    };
-
-    return new Promise((resolve, reject) => {
-      // 设置请求超时
-      const timeout = setTimeout(() => {
-        this.pendingRequests.delete(requestId);
-        reject(new MCPError('请求超时', 'request_timeout'));
-      }, 30000);
-
-      this.pendingRequests.set(requestId, {
-        resolve,
-        reject,
-        timeout,
-      });
-
-      try {
-        this.connection!.send(JSON.stringify(request));
-        logger.debug('发送MCP请求', { method, requestId }, 'mcp');
-      } catch (error) {
-        this.pendingRequests.delete(requestId);
-        clearTimeout(timeout);
-        reject(new MCPError(`发送请求失败: ${(error as Error).message}`, 'send_error'));
-      }
-    });
+    try {
+      const tools = await this.client.listTools();
+      logger.debug('获取可用工具列表', { count: tools.tools?.length || 0 }, 'mcp');
+      return tools.tools || [];
+    } catch (error) {
+      logger.error('获取工具列表失败', { error: (error as Error).message }, 'mcp');
+      throw new MCPError(`获取工具列表失败: ${(error as Error).message}`, 'list_tools_error');
+    }
   }
 
   /**
-   * 处理MCP响应
+   * 调用工具执行任务
    */
-  private handleResponse(response: MCPResponse): void {
-    const pendingRequest = this.pendingRequests.get(response.id);
-    
-    if (!pendingRequest) {
-      logger.warn('收到未知请求ID的响应', { id: response.id }, 'mcp');
-      return;
+  async callTool(toolName: string, arguments_: Record<string, any>): Promise<any> {
+    if (!this.client) {
+      throw new MCPError('MCP服务器未连接', 'not_connected');
     }
 
-    clearTimeout(pendingRequest.timeout);
-    this.pendingRequests.delete(response.id);
+    try {
+      logger.debug('调用MCP工具', { toolName, arguments: arguments_ }, 'mcp');
+      
+      const result = await this.client.callTool({
+        name: toolName,
+        arguments: arguments_
+      });
 
-    if (response.error) {
-      pendingRequest.reject(new MCPError(response.error.message || 'MCP服务器返回错误', 'server_error'));
-    } else {
-      pendingRequest.resolve(response.result);
+      logger.debug('MCP工具调用成功', { toolName }, 'mcp');
+      return result;
+    } catch (error) {
+      logger.error('MCP工具调用失败', { 
+        toolName,
+        error: (error as Error).message 
+      }, 'mcp');
+      throw new MCPError(`工具调用失败: ${(error as Error).message}`, 'tool_call_error');
     }
-
-    logger.debug('收到MCP响应', { id: response.id, hasError: !!response.error }, 'mcp');
   }
 
   /**
    * 断开连接
    */
-  disconnect(): void {
-    if (this.connection) {
-      this.connection.close();
-      this.connection = null;
+  async disconnect(): Promise<void> {
+    if (this.client) {
+      await this.client.close();
+      this.client = null;
+    }
+    
+    if (this.transport) {
+      this.transport = null;
     }
     
     this.connectionStatus.connected = false;
-    this.pendingRequests.clear();
-    
     logger.info('MCP服务已断开连接', 'mcp');
   }
 
@@ -212,13 +152,6 @@ export class MCPService {
   }
 
   /**
-   * 生成唯一请求ID
-   */
-  private generateRequestId(): string {
-    return `mcp_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-  }
-
-  /**
    * 测试MCP服务器连接
    */
   async testConnection(): Promise<boolean> {
@@ -227,9 +160,9 @@ export class MCPService {
         await this.connect();
       }
 
-      // 发送ping请求测试连接
-      const result = await this.request('ping');
-      return result === 'pong' || result.success === true;
+      // 通过获取工具列表来测试连接
+      await this.listTools();
+      return true;
     } catch (error) {
       logger.error('MCP连接测试失败', { error: (error as Error).message }, 'mcp');
       return false;
@@ -237,10 +170,10 @@ export class MCPService {
   }
 
   /**
-   * 执行浏览器操作
+   * 执行浏览器操作 - 使用MCP工具
    */
   async executeBrowserAction(action: string, params: any): Promise<any> {
-    return this.request('browser_action', {
+    return this.callTool('browser_action', {
       action,
       ...params,
     });
@@ -250,41 +183,81 @@ export class MCPService {
    * 获取浏览器信息
    */
   async getBrowserInfo(): Promise<any> {
-    return this.request('get_browser_info');
+    return this.callTool('get_browser_info', {});
   }
 
   /**
    * 导航到URL
    */
   async navigateTo(url: string): Promise<any> {
-    return this.executeBrowserAction('navigate', { url });
+    return this.callTool('navigate', { url });
   }
 
   /**
    * 执行脚本
    */
   async executeScript(script: string): Promise<any> {
-    return this.executeBrowserAction('execute_script', { script });
+    return this.callTool('execute_script', { script });
   }
 
   /**
    * 截图
    */
   async takeScreenshot(): Promise<string> {
-    return this.executeBrowserAction('screenshot', {});
+    const result = await this.callTool('screenshot', {});
+    return result.content?.[0]?.text || result.image || result.data || '';
+  }
+
+  /**
+   * 获取页面内容
+   */
+  async getPageContent(): Promise<any> {
+    return this.callTool('get_page_content', {});
+  }
+
+  /**
+   * 点击元素
+   */
+  async clickElement(selector: string): Promise<any> {
+    return this.callTool('click', { selector });
+  }
+
+  /**
+   * 输入文本
+   */
+  async typeText(selector: string, text: string): Promise<any> {
+    return this.callTool('type', { selector, text });
+  }
+
+  /**
+   * 等待元素出现
+   */
+  async waitForElement(selector: string, timeout?: number): Promise<any> {
+    return this.callTool('wait_for_element', { selector, timeout });
   }
 }
 
 // MCP服务单例实例
 let mcpServiceInstance: MCPService | null = null;
+let currentServerUrl: string = 'ws://localhost:8931';
 
 // MCP服务单例工厂函数
 export const getMCPService = (serverUrl?: string): MCPService => {
-  if (!mcpServiceInstance) {
-    // 如果没有提供serverUrl，使用默认值
-    const url = serverUrl || 'ws://localhost:8931';
+  const url = serverUrl || 'ws://localhost:8931';
+  
+  // 如果实例不存在，或者serverUrl发生变化，重新创建实例
+  if (!mcpServiceInstance || currentServerUrl !== url) {
+    if (mcpServiceInstance) {
+      // 如果已有实例且serverUrl变化，先断开连接
+      mcpServiceInstance.disconnect().catch(error => {
+        logger.error('断开旧连接失败', { error: (error as Error).message }, 'mcp');
+      });
+    }
+    
     mcpServiceInstance = new MCPService(url);
+    currentServerUrl = url;
   }
+  
   return mcpServiceInstance;
 };
 
