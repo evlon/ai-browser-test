@@ -94,30 +94,18 @@ export const useConfigStore = defineStore(
         // 使用安全日志记录，避免配置未初始化时的错误
         console.log("[config] 初始化配置系统");
 
-        // 检查是否已经有持久化的配置数据
-        const hasPersistedData = ai.value.apiKey !== "" || 
-                               mcp.value.serverUrl !== "ws://localhost:8931" ||
-                               browser.value.type !== "chromium";
-
-        if (!hasPersistedData) {
-          // 如果没有持久化数据，才从configManager读取默认配置
-          const config = configManager.getConfig();
-          
-          // 更新状态
-          app.value = config.app;
-          ai.value = config.ai;
-          mcp.value = config.mcp;
-          browser.value = config.browser;
-          currentProvider.value = config.ai.provider;
-          
-          console.log("[config] 使用默认配置初始化");
-        } else {
-          console.log("[config] 使用持久化配置数据");
-        }
+        // 直接从configManager获取配置（现在configManager基于localStorage）
+        const config = configManager.getConfig();
+        
+        // 更新状态
+        app.value = config.app;
+        ai.value = config.ai;
+        mcp.value = config.mcp;
+        browser.value = config.browser;
+        currentProvider.value = config.ai.provider;
 
         console.log("[config] 配置系统初始化完成", {
           provider: currentProvider.value,
-          hasPersistedData,
           apiKey: ai.value.apiKey ? "已设置" : "未设置"
         });
         isInitialized.value = true;
@@ -172,7 +160,12 @@ export const useConfigStore = defineStore(
         throw new AppError("配置未初始化", "CONFIG_NOT_INITIALIZED", "config");
       }
 
+      // 更新本地状态
       mcp.value = { ...mcp.value, ...config };
+      
+      // 更新配置管理器（保存到localStorage）
+      configManager.updateMCPConfig(config);
+      
       logger.info("更新MCP配置", config, "config");
     };
 
@@ -181,7 +174,12 @@ export const useConfigStore = defineStore(
         throw new AppError("配置未初始化", "CONFIG_NOT_INITIALIZED", "config");
       }
 
+      // 更新本地状态
       browser.value = { ...browser.value, ...config };
+      
+      // 更新配置管理器（保存到localStorage）
+      configManager.updateBrowserConfig(config);
+      
       logger.info("更新浏览器配置", config, "config");
     };
 
@@ -190,7 +188,12 @@ export const useConfigStore = defineStore(
         throw new AppError("配置未初始化", "CONFIG_NOT_INITIALIZED", "config");
       }
 
+      // 更新本地状态
       ai.value = { ...ai.value, ...config };
+      
+      // 更新配置管理器（保存到localStorage）
+      configManager.updateAIConfig(config);
+      
       logger.info("更新AI配置", config, "config");
     };
 
@@ -199,7 +202,13 @@ export const useConfigStore = defineStore(
       isLoading.value = false;
       error.value = null;
       lastError.value = null;
+      
+      // 重置配置管理器（清除localStorage）
       configManager.reset();
+      
+      // 重新初始化配置
+      initialize();
+      
       logger.info("重置配置", "config");
     };
 
